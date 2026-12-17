@@ -207,7 +207,7 @@ struct StoreContextChangeTests {
     }
 
     @Test
-    func unwatchSendsReleasedForTheAtomThenItsDependency() {
+    func unwatchSendsReleasedForTheDependencyThenTheAtom() {
         var log = [String]()
         let context = rootContext(observers: [.change { log.append(changeLogEntry($0)) }])
         let atom = ChangeTestDoubledAtom()
@@ -218,8 +218,8 @@ struct StoreContextChangeTests {
 
         #expect(
             log == [
-                "ChangeTestDoubledAtom() released 0",
                 "ChangeTestCounterAtom() released 0",
+                "ChangeTestDoubledAtom() released 0",
             ]
         )
     }
@@ -284,5 +284,35 @@ struct StoreContextChangeTests {
                 "ChangeTestCounterAtom() initialized 0",
             ]
         )
+    }
+
+    @Test
+    func observerThatWatchesAnAtomAgainOnItsReleaseKeepsTheDependency() {
+        let store = AtomStore()
+        let plainContext = StoreContext.root(store: store, scopeKey: rootScopeToken.key)
+        let secondSubscriberState = SubscriberState()
+        let atom = ChangeTestDoubledAtom()
+        var didWatchAgain = false
+        let context = StoreContext.root(
+            store: store,
+            scopeKey: rootScopeToken.key,
+            observers: [
+                .change { change in
+                    guard case .released = change.event, change.atom is ChangeTestDoubledAtom, !didWatchAgain else {
+                        return
+                    }
+
+                    didWatchAgain = true
+                    _ = plainContext.watch(atom, subscriber: Subscriber(secondSubscriberState), subscription: Subscription())
+                }
+            ],
+            overrideContainer: OverrideContainer()
+        )
+
+        _ = context.watch(atom, subscriber: subscriber, subscription: Subscription())
+        context.unwatch(atom, subscriber: subscriber)
+        plainContext.set(3, for: ChangeTestCounterAtom())
+
+        #expect(plainContext.read(atom) == 6)
     }
 }

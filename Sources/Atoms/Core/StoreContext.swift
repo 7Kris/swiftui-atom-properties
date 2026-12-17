@@ -415,10 +415,6 @@ private extension StoreContext {
             store.scopes[scopeKey]?.atoms.remove(key)
         }
 
-        if let cache {
-            notifyChange(.released(value: cache.value), for: cache)
-        }
-
         if let dependencies {
             for dependency in dependencies {
                 store.children[dependency]?.remove(key)
@@ -433,6 +429,12 @@ private extension StoreContext {
             let localContext = switchContext(with: cache)
             let currentContext = AtomCurrentContext(store: localContext)
             state.effect.released(context: currentContext)
+        }
+
+        // Observers may call back into the store, so they are notified only after the atom
+        // and its edges are completely removed, as the release effect is.
+        if let cache {
+            notifyChange(.released(value: cache.value), for: cache)
         }
     }
 

@@ -81,6 +81,10 @@ public struct AtomScope<Content: View>: View {
     /// Note that unlike ``AtomRoot/observeChanges(_:)``, this observes only the changes of atoms
     /// initialized in this scope.
     ///
+    /// The closure runs synchronously while the store handles the change, at the same points
+    /// as the effect of the atom. If the closure changes an atom, it receives the changes that
+    /// result from it before it returns.
+    ///
     /// - Parameter onChange: A closure to handle a change of an atom.
     ///
     /// - Returns: The self instance.

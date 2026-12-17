@@ -17,6 +17,9 @@ public struct AtomChangePrinter: Sendable {
 
     /// Creates a printer that prints each change with the given closure.
     ///
+    /// The closure runs synchronously while the store handles the change. Do not change
+    /// an atom inside it.
+    ///
     /// - Parameter printChange: A closure that prints a change.
     public init(printChange: @escaping @MainActor (AtomChange) -> Void) {
         self.onChange = printChange
@@ -24,6 +27,8 @@ public struct AtomChangePrinter: Sendable {
 
     /// A printer that prints the atom, the event, and a diff of the old value and the
     /// new value in the format of the standard library's `dump`.
+    ///
+    /// The value of an initialized atom is cut after 30 items.
     public static var dump: Self {
         Self { change in
             print(description(of: change))
@@ -40,6 +45,9 @@ public struct AtomChangePrinter: Sendable {
 }
 
 internal extension AtomChangePrinter {
+    // A large initial value must not flood the console. A diff is already collapsed.
+    static let initializedValueMaxItems = 30
+
     var observer: Observer? {
         #if DEBUG
             return .change(onChange)
@@ -53,7 +61,7 @@ internal extension AtomChangePrinter {
 
         switch change.event {
         case .initialized(let value):
-            return "\(atom): initialized\n\(ValueDump.description(of: value))"
+            return "\(atom): initialized\n\(ValueDump.description(of: value, maxItems: initializedValueMaxItems))"
 
         case .updated(let oldValue, let newValue, let cause):
             let diff = ValueDump.diff(from: oldValue, to: newValue) ?? "  (No changes)"

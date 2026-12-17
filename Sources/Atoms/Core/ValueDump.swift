@@ -1,6 +1,6 @@
 internal enum ValueDump {
-    static func description(of value: Any) -> String {
-        lines(of: value)
+    static func description(of value: Any, maxItems: Int = .max) -> String {
+        lines(of: value, maxItems: maxItems)
             .map { Line(mark: .unchanged, text: $0).description }
             .joined(separator: "\n")
     }
@@ -50,9 +50,9 @@ private extension ValueDump {
 
     static let collapsedLine = "  …"
 
-    static func lines(of value: Any) -> [String] {
+    static func lines(of value: Any, maxItems: Int = .max) -> [String] {
         var text = ""
-        dump(value, to: &text)
+        dump(value, to: &text, maxItems: maxItems)
 
         return
             text

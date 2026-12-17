@@ -22,6 +22,17 @@ struct AtomChangePrinterTests {
     }
 
     @Test
+    func initializedLimitsTheDumpOfALargeValue() {
+        let change = AtomChange(atom: ChangeTestCounterAtom(), event: .initialized(value: Array(0..<100)))
+        let expected =
+            ["ChangeTestCounterAtom(): initialized", "  ▿ 100 elements"]
+            + (0..<29).map { "    - \($0)" }
+            + ["      (71 more children)"]
+
+        #expect(AtomChangePrinter.description(of: change) == expected.joined(separator: "\n"))
+    }
+
+    @Test
     func updatedShowsTheCauseAndTheDiff() {
         let change = AtomChange(
             atom: ChangeTestCounterAtom(),

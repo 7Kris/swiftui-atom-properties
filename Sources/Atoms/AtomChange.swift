@@ -30,6 +30,9 @@ public struct AtomChange {
         case updated(oldValue: Any, newValue: Any, cause: Cause)
 
         /// The atom is no longer used and its value was removed.
+        ///
+        /// An atom reports its release after the atoms that it watched and that are
+        /// released with it.
         case released(value: Any)
     }
 

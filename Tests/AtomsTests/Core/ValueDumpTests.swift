@@ -14,6 +14,20 @@ struct ValueDumpTests {
     }
 
     @Test
+    func descriptionStopsAfterTheMaximumItemCount() {
+        let expected = [
+            "  ▿ 100 elements",
+            "    - 0",
+            "    - 1",
+            "    - 2",
+            "    - 3",
+            "      (96 more children)",
+        ].joined(separator: "\n")
+
+        #expect(ValueDump.description(of: Array(0..<100), maxItems: 5) == expected)
+    }
+
+    @Test
     func diffOfScalars() {
         #expect(ValueDump.diff(from: 1, to: 2) == "- - 1\n+ - 2")
     }
