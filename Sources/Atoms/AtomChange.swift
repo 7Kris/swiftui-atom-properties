@@ -9,6 +9,16 @@ public struct AtomChange {
     /// What happened to the atom, with the values before and after the change.
     public let event: Event
 
+    /// Creates a change of the given atom, for example to test a custom ``AtomChangePrinter``.
+    ///
+    /// - Parameters:
+    ///   - atom: The atom that changed.
+    ///   - event: What happened to the atom.
+    public init(atom: any Atom, event: Event) {
+        self.atom = atom
+        self.event = event
+    }
+
     /// A lifecycle event of an atom, with the values that it carries.
     public enum Event {
         /// The atom was first used and its value was created.

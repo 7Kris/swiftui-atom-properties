@@ -1687,7 +1687,7 @@ AtomRoot {
     CounterView()
 }
 .observeChanges { change in
-    logger.debug("\(change.atom): \(change.event)")
+    print("\(change.atom): \(change.event)")
 }
 ```
 

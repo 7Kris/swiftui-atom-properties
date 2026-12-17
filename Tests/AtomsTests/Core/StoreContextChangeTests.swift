@@ -252,7 +252,12 @@ struct StoreContextChangeTests {
         log.removeAll()
         context.restore(snapshot)
 
-        #expect(log.first == "ChangeTestCounterAtom() initialized 0")
+        #expect(
+            log == [
+                "ChangeTestCounterAtom() initialized 0",
+                "ChangeTestCounterAtom() released 0",
+            ]
+        )
     }
 
     @Test
