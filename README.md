@@ -1658,6 +1658,39 @@ AtomRoot {
 }
 ```
 
+To print each change of atoms with a diff of the old value and the new value, use `printChanges(_:)` modifier of [AtomRoot](#atomroot) or `scopedPrintChanges(_:)` modifier of [AtomScope](#atomscope).  
+Printing occurs only in `DEBUG` builds.  
+
+```swift
+AtomRoot {
+    CounterView()
+}
+.printChanges()
+```
+
+For example, when `DoubledAtom` watches `CounterAtom` and a view calls `context.set(1, for: CounterAtom())`, it prints the following.  
+
+```
+CounterAtom(): updated (set)
+- - 0
++ - 1
+DoubledAtom(): updated (dependency)
+- - 0
++ - 2
+```
+
+The default format uses the standard library's `dump`. To change the format, pass your own [AtomChangePrinter](https://ra1028.github.io/swiftui-atom-properties/documentation/atoms/atomchangeprinter).  
+To handle each [AtomChange](https://ra1028.github.io/swiftui-atom-properties/documentation/atoms/atomchange) yourself in any build, use `observeChanges(_:)` or `scopedObserveChanges(_:)`.  
+
+```swift
+AtomRoot {
+    CounterView()
+}
+.observeChanges { change in
+    logger.debug("\(change.atom): \(change.event)")
+}
+```
+
 `@ViewContext` also supports restoring the values of atoms and the dependency graph captured at a point in time in a retrieved snapshot and its dependency graph so that you can investigate what happend.  
 The debugging technique is called [time travel debugging](https://en.wikipedia.org/wiki/Time_travel_debugging), and the example application [here](Examples/Packages/iOS/Sources/ExampleTimeTravel) demonstrates how it works.  
 

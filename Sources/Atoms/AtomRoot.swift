@@ -118,6 +118,32 @@ public struct AtomRoot<Content: View>: View {
         mutating(self) { $0.observers.append(Observer(onUpdate: onUpdate)) }
     }
 
+    /// Observes each change of the atoms for debugging purposes.
+    ///
+    /// The closure receives a change each time an atom is initialized, updated, or released.
+    ///
+    /// - Parameter onChange: A closure to handle a change of an atom.
+    ///
+    /// - Returns: The self instance.
+    public func observeChanges(_ onChange: @MainActor @escaping (AtomChange) -> Void) -> Self {
+        mutating(self) { $0.observers.append(.change(onChange)) }
+    }
+
+    /// Prints each change of the atoms with the given printer for debugging purposes.
+    ///
+    /// Printing occurs only in `DEBUG` builds.
+    ///
+    /// - Parameter printer: A printer that prints each change.
+    ///
+    /// - Returns: The self instance.
+    public func printChanges(_ printer: AtomChangePrinter = .dump) -> Self {
+        guard let observer = printer.observer else {
+            return self
+        }
+
+        return mutating(self) { $0.observers.append(observer) }
+    }
+
     /// Overrides the atoms with the given value.
     ///
     /// It will create and return the given value instead of the actual atom value when accessing

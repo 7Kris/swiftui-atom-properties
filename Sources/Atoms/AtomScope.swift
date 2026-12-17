@@ -76,6 +76,34 @@ public struct AtomScope<Content: View>: View {
         mutating(self) { $0.observers.append(Observer(onUpdate: onUpdate)) }
     }
 
+    /// Observes each change of the atoms for debugging purposes.
+    ///
+    /// Note that unlike ``AtomRoot/observeChanges(_:)``, this observes only the changes of atoms
+    /// initialized in this scope.
+    ///
+    /// - Parameter onChange: A closure to handle a change of an atom.
+    ///
+    /// - Returns: The self instance.
+    public func scopedObserveChanges(_ onChange: @MainActor @escaping (AtomChange) -> Void) -> Self {
+        mutating(self) { $0.observers.append(.change(onChange)) }
+    }
+
+    /// Prints each change of the atoms with the given printer for debugging purposes.
+    ///
+    /// Note that unlike ``AtomRoot/printChanges(_:)``, this prints only the changes of atoms
+    /// initialized in this scope. Printing occurs only in `DEBUG` builds.
+    ///
+    /// - Parameter printer: A printer that prints each change.
+    ///
+    /// - Returns: The self instance.
+    public func scopedPrintChanges(_ printer: AtomChangePrinter = .dump) -> Self {
+        guard let observer = printer.observer else {
+            return self
+        }
+
+        return mutating(self) { $0.observers.append(observer) }
+    }
+
     /// Override the atoms used in this scope with the given value.
     ///
     /// It will create and return the given value instead of the actual atom value when accessing
