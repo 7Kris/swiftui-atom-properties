@@ -72,7 +72,7 @@ internal struct StoreContext {
 
         if let cache = lookupCache(of: atom, for: key) {
             switchContext(with: cache)
-                .update(atom: atom, for: key, cache: cache, newValue: value)
+                .update(atom: atom, for: key, cache: cache, newValue: value, cause: .set)
         }
     }
 
@@ -83,7 +83,7 @@ internal struct StoreContext {
         if let cache = lookupCache(of: atom, for: key) {
             let newValue = mutating(cache.value, body)
             switchContext(with: cache)
-                .update(atom: atom, for: key, cache: cache, newValue: newValue)
+                .update(atom: atom, for: key, cache: cache, newValue: newValue, cause: .modify)
         }
     }
 
@@ -151,7 +151,7 @@ internal struct StoreContext {
 
         // Notify update unless it's cancelled or terminated by other operations.
         if !Task.isCancelled && !context.isTerminated {
-            localContext.update(atom: atom, for: key, cache: cache, newValue: value)
+            localContext.update(atom: atom, for: key, cache: cache, newValue: value, cause: .refresh)
         }
 
         return value
@@ -164,7 +164,7 @@ internal struct StoreContext {
         if let cache = lookupCache(of: atom, for: key) {
             let localContext = switchContext(with: cache)
             let newValue = localContext.getValue(of: atom, for: key, override: override)
-            localContext.update(atom: atom, for: key, cache: cache, newValue: newValue)
+            localContext.update(atom: atom, for: key, cache: cache, newValue: newValue, cause: .reset)
         }
     }
 
@@ -286,9 +286,11 @@ private extension StoreContext {
         atom: Node,
         for key: AtomKey,
         cache: AtomCache<Node>,
-        newValue: Node.Produced
+        newValue: Node.Produced,
+        cause: AtomChange.Cause
     ) {
         store.caches[key] = cache.updated(value: newValue)
+        notifyChange(.updated(oldValue: cache.value, newValue: newValue, cause: cause), for: cache)
 
         // Check whether if the dependent atoms should be updated transitively.
         guard atom.producer.shouldUpdate(cache.value, newValue) else {
@@ -317,6 +319,7 @@ private extension StoreContext {
             let newValue = localContext.getValue(of: cache.atom, for: key, override: nil)
 
             store.caches[key] = cache.updated(value: newValue)
+            localContext.notifyChange(.updated(oldValue: cache.value, newValue: newValue, cause: .dependency), for: cache)
 
             // Check whether if the dependent atoms should be updated transitively.
             guard cache.atom.producer.shouldUpdate(cache.value, newValue) else {
@@ -504,7 +507,7 @@ private extension StoreContext {
         return AtomProducerContext(store: self, transactionState: transactionState) { newValue in
             if let cache = lookupCache(of: atom, for: key) {
                 switchContext(with: cache)
-                    .update(atom: atom, for: key, cache: cache, newValue: newValue)
+                    .update(atom: atom, for: key, cache: cache, newValue: newValue, cause: .producer)
             }
         }
     }
@@ -626,17 +629,32 @@ private extension StoreContext {
     }
 
     func notifyUpdateToObservers(in scopeValues: some Sequence<ScopeValues>) {
-        let observers = rootScopeValues.observers
-        let scopedObservers = scopeValues.flatMap(\.observers)
+        let observers = rootScopeValues.observers + scopeValues.flatMap(\.observers)
+        let handlers = observers.compactMap(\.onUpdate)
 
-        guard !observers.isEmpty || !scopedObservers.isEmpty else {
+        guard !handlers.isEmpty else {
             return
         }
 
         let snapshot = snapshot()
 
-        for observer in observers + scopedObservers {
-            observer.onUpdate(snapshot)
+        for onUpdate in handlers {
+            onUpdate(snapshot)
+        }
+    }
+
+    func notifyChange(_ event: @autoclosure () -> AtomChange.Event, for cache: some AtomCacheProtocol) {
+        let observers = cache.rootScopeValues.observers + (cache.scopeValues?.observers ?? [])
+        let handlers = observers.compactMap(\.onChange)
+
+        guard !handlers.isEmpty else {
+            return
+        }
+
+        let change = AtomChange(atom: cache.atom, event: event())
+
+        for onChange in handlers {
+            onChange(change)
         }
     }
 

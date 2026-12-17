@@ -1,0 +1,178 @@
+import Testing
+
+@testable import Atoms
+
+struct ChangeTestCounterAtom: StateAtom, Hashable {
+    func defaultValue(context: Context) -> Int {
+        0
+    }
+}
+
+struct ChangeTestDoubledAtom: ValueAtom, Hashable {
+    func value(context: Context) -> Int {
+        context.watch(ChangeTestCounterAtom()) * 2
+    }
+}
+
+struct ChangeTestFetchAtom: TaskAtom, Hashable {
+    func value(context: Context) async -> Int {
+        1
+    }
+}
+
+struct ChangeTestPhaseAtom: AsyncPhaseAtom, Hashable {
+    func value(context: Context) async throws -> Int {
+        1
+    }
+}
+
+func changeLogEntry(_ change: AtomChange) -> String {
+    switch change.event {
+    case .initialized(let value):
+        "\(change.atom) initialized \(value)"
+
+    case .updated(let oldValue, let newValue, let cause):
+        "\(change.atom) updated \(oldValue) -> \(newValue) \(cause)"
+
+    case .released(let value):
+        "\(change.atom) released \(value)"
+    }
+}
+
+func updateCause(of change: AtomChange) -> AtomChange.Cause? {
+    guard case .updated(_, _, let cause) = change.event else {
+        return nil
+    }
+    return cause
+}
+
+@MainActor
+struct StoreContextChangeTests {
+    let rootScopeToken = ScopeKey.Token()
+    let subscriberState = SubscriberState()
+
+    var subscriber: Subscriber {
+        Subscriber(subscriberState)
+    }
+
+    func rootContext(observers: [Observer]) -> StoreContext {
+        .root(
+            store: AtomStore(),
+            scopeKey: rootScopeToken.key,
+            observers: observers,
+            overrideContainer: OverrideContainer()
+        )
+    }
+
+    @Test
+    func setModifyAndResetSendUpdatedWithTheirCause() {
+        var log = [String]()
+        let context = rootContext(observers: [.change { log.append(changeLogEntry($0)) }])
+        let atom = ChangeTestCounterAtom()
+
+        _ = context.watch(atom, subscriber: subscriber, subscription: Subscription())
+        log.removeAll()
+
+        context.set(1, for: atom)
+        context.modify(atom) { $0 += 4 }
+        context.reset(atom)
+
+        #expect(
+            log == [
+                "ChangeTestCounterAtom() updated 0 -> 1 set",
+                "ChangeTestCounterAtom() updated 1 -> 5 modify",
+                "ChangeTestCounterAtom() updated 5 -> 0 reset",
+            ]
+        )
+    }
+
+    @Test
+    func setOfAnEqualValueStillSendsUpdated() {
+        var log = [String]()
+        let context = rootContext(observers: [.change { log.append(changeLogEntry($0)) }])
+        let atom = ChangeTestCounterAtom()
+
+        _ = context.watch(atom, subscriber: subscriber, subscription: Subscription())
+        log.removeAll()
+        context.set(0, for: atom)
+
+        #expect(log == ["ChangeTestCounterAtom() updated 0 -> 0 set"])
+    }
+
+    @Test
+    func setOfAnAtomThatIsNotInTheStoreSendsNothing() {
+        var log = [String]()
+        let context = rootContext(observers: [.change { log.append(changeLogEntry($0)) }])
+
+        context.set(1, for: ChangeTestCounterAtom())
+
+        #expect(log.isEmpty)
+    }
+
+    @Test
+    func dependentAtomSendsUpdatedWithDependencyCause() {
+        var log = [String]()
+        let context = rootContext(observers: [.change { log.append(changeLogEntry($0)) }])
+
+        _ = context.watch(ChangeTestDoubledAtom(), subscriber: subscriber, subscription: Subscription())
+        log.removeAll()
+        context.set(3, for: ChangeTestCounterAtom())
+
+        #expect(
+            log == [
+                "ChangeTestCounterAtom() updated 0 -> 3 set",
+                "ChangeTestDoubledAtom() updated 0 -> 6 dependency",
+            ]
+        )
+    }
+
+    @Test
+    func refreshSendsUpdatedWithRefreshCause() async {
+        var causes = [AtomChange.Cause]()
+        let context = rootContext(observers: [
+            .change { change in
+                if let cause = updateCause(of: change) {
+                    causes.append(cause)
+                }
+            }
+        ])
+        let atom = ChangeTestFetchAtom()
+
+        _ = context.watch(atom, subscriber: subscriber, subscription: Subscription())
+        _ = await context.refresh(atom)
+
+        #expect(causes == [.refresh])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func producerUpdateSendsUpdatedWithProducerCause() async {
+        var causes = [AtomChange.Cause]()
+
+        await withCheckedContinuation { continuation in
+            let context = rootContext(observers: [
+                .change { change in
+                    guard let cause = updateCause(of: change) else {
+                        return
+                    }
+                    causes.append(cause)
+                    continuation.resume()
+                }
+            ])
+            _ = context.watch(ChangeTestPhaseAtom(), subscriber: subscriber, subscription: Subscription())
+        }
+
+        #expect(causes == [.producer])
+    }
+
+    @Test
+    func snapshotObserverStillReceivesSnapshots() {
+        var snapshotCount = 0
+        let context = rootContext(observers: [Observer { _ in snapshotCount += 1 }])
+        let atom = ChangeTestCounterAtom()
+
+        _ = context.watch(atom, subscriber: subscriber, subscription: Subscription())
+        context.set(1, for: atom)
+
+        #expect(snapshotCount == 2)
+    }
+}
