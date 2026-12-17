@@ -224,11 +224,17 @@ internal struct StoreContext {
             let oldDependencies = store.dependencies[key]
             let newDependencies = snapshot.dependencies[key]
 
+            let oldCache = store.caches[key]
+
             // Update atom values and the graph.
             store.caches[key] = snapshot.caches[key]
             store.dependencies[key] = newDependencies
             store.children[key] = snapshot.children[key]
             disusedDependencies[key] = oldDependencies?.subtracting(newDependencies ?? [])
+
+            if let newCache = snapshot.caches[key] {
+                notifyRestore(of: newCache, replacing: oldCache)
+            }
         }
 
         for key in keys {
@@ -267,17 +273,19 @@ private extension StoreContext {
         state.effect.initializing(context: currentContext)
 
         let value = getValue(of: atom, for: key, override: override)
-        store.caches[key] = AtomCache(
+        let cache = AtomCache(
             atom: atom,
             value: value,
             rootScopeValues: rootScopeValues,
             scopeValues: currentScopeValues
         )
+        store.caches[key] = cache
 
         if let scopeKey = key.scopeKey {
             store.scopes[scopeKey]?.atoms.insert(key)
         }
 
+        notifyChange(.initialized(value: value), for: cache)
         state.effect.initialized(context: currentContext)
         return value
     }
@@ -405,6 +413,10 @@ private extension StoreContext {
 
         if let scopeKey = key.scopeKey {
             store.scopes[scopeKey]?.atoms.remove(key)
+        }
+
+        if let cache {
+            notifyChange(.released(value: cache.value), for: cache)
         }
 
         if let dependencies {
@@ -656,6 +668,14 @@ private extension StoreContext {
         for onChange in handlers {
             onChange(change)
         }
+    }
+
+    func notifyRestore(of newCache: some AtomCacheProtocol, replacing oldCache: (any AtomCacheProtocol)?) {
+        guard let oldCache else {
+            return notifyChange(.initialized(value: newCache.value), for: newCache)
+        }
+
+        notifyChange(.updated(oldValue: oldCache.value, newValue: newCache.value, cause: .restore), for: newCache)
     }
 
     func switchContext(with cache: some AtomCacheProtocol) -> StoreContext {

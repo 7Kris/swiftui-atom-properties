@@ -175,4 +175,109 @@ struct StoreContextChangeTests {
 
         #expect(snapshotCount == 2)
     }
+
+    @Test
+    func readOfAnAtomThatIsNotWatchedSendsInitializedThenReleased() {
+        var log = [String]()
+        let context = rootContext(observers: [.change { log.append(changeLogEntry($0)) }])
+
+        _ = context.read(ChangeTestCounterAtom())
+
+        #expect(
+            log == [
+                "ChangeTestCounterAtom() initialized 0",
+                "ChangeTestCounterAtom() released 0",
+            ]
+        )
+    }
+
+    @Test
+    func watchSendsInitializedForTheDependencyFirst() {
+        var log = [String]()
+        let context = rootContext(observers: [.change { log.append(changeLogEntry($0)) }])
+
+        _ = context.watch(ChangeTestDoubledAtom(), subscriber: subscriber, subscription: Subscription())
+
+        #expect(
+            log == [
+                "ChangeTestCounterAtom() initialized 0",
+                "ChangeTestDoubledAtom() initialized 0",
+            ]
+        )
+    }
+
+    @Test
+    func unwatchSendsReleasedForTheAtomThenItsDependency() {
+        var log = [String]()
+        let context = rootContext(observers: [.change { log.append(changeLogEntry($0)) }])
+        let atom = ChangeTestDoubledAtom()
+
+        _ = context.watch(atom, subscriber: subscriber, subscription: Subscription())
+        log.removeAll()
+        context.unwatch(atom, subscriber: subscriber)
+
+        #expect(
+            log == [
+                "ChangeTestDoubledAtom() released 0",
+                "ChangeTestCounterAtom() released 0",
+            ]
+        )
+    }
+
+    @Test
+    func restoreSendsUpdatedWithRestoreCause() {
+        var log = [String]()
+        let context = rootContext(observers: [.change { log.append(changeLogEntry($0)) }])
+        let atom = ChangeTestCounterAtom()
+
+        _ = context.watch(atom, subscriber: subscriber, subscription: Subscription())
+        context.set(1, for: atom)
+        let snapshot = context.snapshot()
+        context.set(2, for: atom)
+        log.removeAll()
+        context.restore(snapshot)
+
+        #expect(log == ["ChangeTestCounterAtom() updated 2 -> 1 restore"])
+    }
+
+    @Test
+    func restoreOfAnAtomThatIsNotInTheStoreSendsInitialized() {
+        var log = [String]()
+        let context = rootContext(observers: [.change { log.append(changeLogEntry($0)) }])
+        let atom = ChangeTestCounterAtom()
+
+        _ = context.watch(atom, subscriber: subscriber, subscription: Subscription())
+        let snapshot = context.snapshot()
+        context.unwatch(atom, subscriber: subscriber)
+        log.removeAll()
+        context.restore(snapshot)
+
+        #expect(log.first == "ChangeTestCounterAtom() initialized 0")
+    }
+
+    @Test
+    func scopedObserverReceivesOnlyTheChangesOfItsScope() {
+        var rootLog = [String]()
+        var scopedLog = [String]()
+        let scopeToken = ScopeKey.Token()
+        let atom = ChangeTestCounterAtom()
+        let context = rootContext(observers: [.change { rootLog.append(changeLogEntry($0)) }])
+        let scopedContext = context.scoped(
+            scopeID: ScopeID(DefaultScopeID()),
+            scopeKey: scopeToken.key,
+            observers: [.change { scopedLog.append(changeLogEntry($0)) }],
+            overrideContainer: OverrideContainer().addingOverride(for: atom) { _ in 100 }
+        )
+
+        _ = scopedContext.watch(atom, subscriber: subscriber, subscription: Subscription())
+        _ = context.watch(atom, subscriber: subscriber, subscription: Subscription())
+
+        #expect(scopedLog == ["ChangeTestCounterAtom() initialized 100"])
+        #expect(
+            rootLog == [
+                "ChangeTestCounterAtom() initialized 100",
+                "ChangeTestCounterAtom() initialized 0",
+            ]
+        )
+    }
 }
