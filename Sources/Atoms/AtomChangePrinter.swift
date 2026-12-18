@@ -30,9 +30,35 @@ public struct AtomChangePrinter: Sendable {
     ///
     /// The value of an initialized atom is cut after 30 items.
     public static var dump: Self {
-        Self { change in
-            print(description(of: change))
-        }
+        dump()
+    }
+
+    /// A printer that prints as ``dump`` does, with the given options.
+    ///
+    /// ```swift
+    /// AtomRoot {
+    ///     ContentView()
+    /// }
+    /// .printChanges(.dump(initializedValueMaxItems: 100, skipsUnchangedUpdates: true))
+    /// ```
+    ///
+    /// - Parameters:
+    ///   - initializedValueMaxItems: The number of items after which the value of an
+    ///                               initialized atom is cut.
+    ///   - skipsUnchangedUpdates: A Boolean value that indicates whether to skip an update
+    ///                            whose old value and new value have the same dump. Note
+    ///                            that this skips every update of an atom that keeps
+    ///                            the same object instance, such as ``ObservableObjectAtom``.
+    ///
+    /// - Returns: A printer with the given options.
+    public static func dump(
+        initializedValueMaxItems: Int = defaultInitializedValueMaxItems,
+        skipsUnchangedUpdates: Bool = false
+    ) -> Self {
+        dump(
+            initializedValueMaxItems: initializedValueMaxItems,
+            skipsUnchangedUpdates: skipsUnchangedUpdates
+        ) { print($0) }
     }
 
     /// Prints the given change.
@@ -46,7 +72,26 @@ public struct AtomChangePrinter: Sendable {
 
 internal extension AtomChangePrinter {
     // A large initial value must not flood the console. A diff is already collapsed.
-    static let initializedValueMaxItems = 30
+    @usableFromInline
+    static let defaultInitializedValueMaxItems = 30
+
+    static func dump(
+        initializedValueMaxItems: Int = defaultInitializedValueMaxItems,
+        skipsUnchangedUpdates: Bool = false,
+        output: @escaping @MainActor (String) -> Void
+    ) -> Self {
+        Self { change in
+            let description = description(
+                of: change,
+                initializedValueMaxItems: initializedValueMaxItems,
+                skipsUnchangedUpdates: skipsUnchangedUpdates
+            )
+
+            if let description {
+                output(description)
+            }
+        }
+    }
 
     var observer: Observer? {
         #if DEBUG
@@ -56,7 +101,11 @@ internal extension AtomChangePrinter {
         #endif
     }
 
-    static func description(of change: AtomChange) -> String {
+    static func description(
+        of change: AtomChange,
+        initializedValueMaxItems: Int = defaultInitializedValueMaxItems,
+        skipsUnchangedUpdates: Bool = false
+    ) -> String? {
         let atom = String(describing: change.atom)
 
         switch change.event {
@@ -64,8 +113,13 @@ internal extension AtomChangePrinter {
             return "\(atom): initialized\n\(ValueDump.description(of: value, maxItems: initializedValueMaxItems))"
 
         case .updated(let oldValue, let newValue, let cause):
-            let diff = ValueDump.diff(from: oldValue, to: newValue) ?? "  (No changes)"
-            return "\(atom): updated (\(cause))\n\(diff)"
+            let header = "\(atom): updated (\(cause))"
+
+            guard let diff = ValueDump.diff(from: oldValue, to: newValue) else {
+                return skipsUnchangedUpdates ? nil : "\(header)\n  (No changes)"
+            }
+
+            return "\(header)\n\(diff)"
 
         case .released:
             return "\(atom): released"

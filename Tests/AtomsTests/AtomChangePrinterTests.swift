@@ -33,6 +33,20 @@ struct AtomChangePrinterTests {
     }
 
     @Test
+    func dumpPrinterLimitsTheInitialValueToTheGivenItemCount() {
+        var output = [String]()
+        let printer = AtomChangePrinter.dump(initializedValueMaxItems: 5) { output.append($0) }
+        let expected =
+            ["ChangeTestCounterAtom(): initialized", "  ▿ 100 elements"]
+            + (0..<4).map { "    - \($0)" }
+            + ["      (96 more children)"]
+
+        printer.printChange(AtomChange(atom: ChangeTestCounterAtom(), event: .initialized(value: Array(0..<100))))
+
+        #expect(output == [expected.joined(separator: "\n")])
+    }
+
+    @Test
     func updatedShowsTheCauseAndTheDiff() {
         let change = AtomChange(
             atom: ChangeTestCounterAtom(),
@@ -51,6 +65,37 @@ struct AtomChangePrinterTests {
         )
 
         #expect(AtomChangePrinter.description(of: change) == "ChangeTestCounterAtom(): updated (producer)\n  (No changes)")
+    }
+
+    @Test
+    func dumpPrinterSkipsAnUpdateWithNoChangesWhenAsked() {
+        var output = [String]()
+        let printer = AtomChangePrinter.dump(skipsUnchangedUpdates: true) { output.append($0) }
+        let object = ChangeTestObject()
+
+        printer.printChange(
+            AtomChange(
+                atom: ChangeTestCounterAtom(),
+                event: .updated(oldValue: object, newValue: object, cause: .producer)
+            )
+        )
+
+        #expect(output.isEmpty)
+    }
+
+    @Test
+    func dumpPrinterThatSkipsUnchangedUpdatesStillPrintsAChangedUpdate() {
+        var output = [String]()
+        let printer = AtomChangePrinter.dump(skipsUnchangedUpdates: true) { output.append($0) }
+
+        printer.printChange(
+            AtomChange(
+                atom: ChangeTestCounterAtom(),
+                event: .updated(oldValue: 0, newValue: 1, cause: .set)
+            )
+        )
+
+        #expect(output == ["ChangeTestCounterAtom(): updated (set)\n- - 0\n+ - 1"])
     }
 
     @Test
